@@ -29,7 +29,7 @@ export function getDateAsInt(dateAllFormat: DateAllFormat = new Date(), errIfNot
         // 01/01/2020 format
         const [d, m, y] = dateAllFormat.split('/')
         return y + m.toString().padStart(2, '0') + d.toString().padStart(2, '0')
-    } else if (isDateIntOrStringValid(dateAllFormat)) {
+    } else if (hasDateIntShape(dateAllFormat)) {
         // we can pass an int or string format (20180106)
         dateInt = (dateAllFormat + '00000000').substr(0, 12) // add default 000000 for "month days minutes:sec" if not set
     } else {
@@ -46,7 +46,7 @@ export function getDateAsInt(dateAllFormat: DateAllFormat = new Date(), errIfNot
 
 export function getMonthAsInt(dateAllFormat: DateAllFormat = new Date()): number {
     let dateInt
-    if (isDateIntOrStringValid(dateAllFormat)) {
+    if (hasDateIntShape(dateAllFormat)) {
         // we can pass an int or string format (20180106)
         dateInt = (dateAllFormat + '').substr(0, 6)
     } else {
@@ -62,7 +62,7 @@ export function getMonthAsInt(dateAllFormat: DateAllFormat = new Date()): number
  */
 export function getDateAsObject(dateAllFormat: DateAllFormat = new Date(), errIfNotValid$ = true): Date {
     let dateObj = dateAllFormat
-    if (isDateIntOrStringValid(dateAllFormat)) {
+    if (hasDateIntShape(dateAllFormat)) {
         const [y, M, d, h, m] = dateStringToArray(dateAllFormat as string)
         dateObj = new Date(`${y}-${M}-${d}T${h}:${m}`)
     } else if (typeof dateAllFormat === 'string') {
@@ -135,7 +135,7 @@ export function dateOffset(offsetHours: number, dateObj = new Date()) {
 
 /**  */
 export function getTimeAsInt(timeOrDateInt: any = getDateAsInt12()) {
-    if (isDateIntOrStringValid(timeOrDateInt)) {
+    if (hasDateIntShape(timeOrDateInt)) {
         const tl = timeOrDateInt.toString().length
         return int(timeOrDateInt.toString().substring(tl - 4, tl))
     } else if (typeof timeOrDateInt === 'string' && timeOrDateInt.length === 5 && timeOrDateInt.includes(':'))
@@ -360,19 +360,34 @@ export function isDateIntOrStringValid(dateStringOrInt: DateAllFormat, outputAnE
 
     if (length && dateStr.length !== length) throw new DescriptiveError(`wrongLengthForDateInt`, { code: 422, origin: 'Date Int validator', dateStringOrInt: dateStringOrInt, extraInfo: `${dateStringOrInt} length !== ${length}` })
 
-    if ((typeof dateStringOrInt === 'object' && isNaN(int(dateStr))) || ![4, 6, 8, 10, 12, 17].includes(dateStr.length)) return false
+    if ((typeof dateStringOrInt === 'object' && isNaN(int(dateStr))) || !dateIntLengths.includes(dateStr.length)) return false
 
     const dateArr = dateStringToArray(dateStringOrInt as string)
     const [y, M, d, h, m] = dateArr
 
+    // parseInt is lenient ('-0' => 0, '5-' => 5): without this, '2023-05-15' would read as 2023 / -0 / 5- / 15
+    const isDigitsOnly = /^\d+$/.test(dateStr)
     const test1 = dateArr.length >= 3 && int(y) >= 1000 // Y
     const test2 = int(M) <= 12 && int(M) > 0 // M
     const test3 = !isset(d) || int(d) <= 31 && int(d) > 0 // D
     const test4 = !isset(h) || (int(h) <= 23 && int(h) >= 0) // H
     const test5 = !isset(m) || (int(m) <= 59 && int(m) >= 0) // M
 
-    if (outputAnError && !(test1 && test2 && test3 && test4 && test5)) throw new DescriptiveError(`dateStringOrIntFormatInvalid`, { code: 422, origin: 'Date Int validator', dateStringOrInt: dateStringOrInt, extraInfo: 'Needs YYYYMMDD[HHMM] between 100001010000 and 999912312359', dateArr, isYearValid: test1, isMonthValid: test2, isDayValid: test3, isHourValid: test4, isMinutesValid: test5 })
-    return true
+    const isValid = isDigitsOnly && test1 && test2 && test3 && test4 && test5
+
+    if (outputAnError && !isValid) throw new DescriptiveError(`dateStringOrIntFormatInvalid`, { code: 422, origin: 'Date Int validator', dateStringOrInt: dateStringOrInt, extraInfo: 'Needs YYYYMMDD[HHMM] between 100001010000 and 999912312359', dateArr, isDigitsOnly, isYearValid: test1, isMonthValid: test2, isDayValid: test3, isHourValid: test4, isMinutesValid: test5 })
+    return isValid
+}
+
+/** YYYY, YYYYMM, YYYYMMDD, YYYYMMDDHH, YYYYMMDDHHmm, YYYYMMDDHHmmssSSS */
+const dateIntLengths = [4, 6, 8, 10, 12, 17]
+
+/** Digits only, with the length of a date int: tells which parser to use, not whether the date exists (that is isDateIntOrStringValid).
+ * Out of range values (20241399) keep going through the date int parser, so that errors are raised there and not by a Date method called on a number. */
+function hasDateIntShape(dateAllFormat: DateAllFormat): boolean {
+    if (!isset(dateAllFormat)) return false
+    const dateStr = dateAllFormat.toString()
+    return /^\d+$/.test(dateStr) && dateIntLengths.includes(dateStr.length)
 }
 
 export function isDateIsoOrObjectValid(dateIsoOrObj: any, outputAnError = false) {
