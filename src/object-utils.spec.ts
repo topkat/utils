@@ -1,4 +1,7 @@
-import { revertObjectKeysAndValues } from './object-utils'
+import {
+  forcePathInObject, objFilterUndefinedRecursive, objForceWrite,
+  objForceWriteIfNotSet, revertObjectKeysAndValues, unflattenObject
+} from './object-utils'
 
 describe('revertObjectKeysAndValues', () => {
   it('should revert keys and values for string keys and number values', () => {
@@ -61,5 +64,43 @@ describe('revertObjectKeysAndValues', () => {
     const result = revertObjectKeysAndValues(input)
     expect(result[sym1]).toBe('a')
     expect(result[sym2]).toBe('b')
+  })
+})
+
+describe('objForceWrite', () => {
+  afterEach(() => {
+    delete (Object.prototype as any).polluted
+    delete (Array.prototype as any).polluted
+  })
+
+  it.each([
+    ['__proto__', {}, {}],
+    ['__proto__.polluted', {}, {}],
+    ['[__proto__.polluted', {}, {}],
+    ['a.__proto__.polluted', { a: { b: 1 } }, { a: { b: 1 } }],
+    ['a[0].__proto__.polluted', { a: [{}] }, { a: [{}] }],
+    ['a.__proto__.polluted', { a: [] }, { a: [] }],
+  ])('should not write to a prototype with address %s', (addr, obj, expected) => {
+    expect(objForceWrite(obj, addr, { polluted: true })).toEqual(expected)
+    expect(obj).not.toHaveProperty('polluted')
+    expect({}).not.toHaveProperty('polluted')
+    expect([]).not.toHaveProperty('polluted')
+  })
+
+  it('should not write to a prototype when called by other functions', () => {
+    objForceWriteIfNotSet({}, '__proto__.polluted', true)
+    expect({}).not.toHaveProperty('polluted')
+    forcePathInObject({}, '__proto__.polluted.a')
+    expect({}).not.toHaveProperty('polluted')
+    expect(unflattenObject({ '__proto__.polluted': true, a: 1 })).toEqual({ a: 1 })
+    expect({}).not.toHaveProperty('polluted')
+    const parsedJson = JSON.parse('{ "__proto__": { "polluted": true }, "a": { "__proto__": { "polluted": true } }, "b": 1 }')
+    expect(objFilterUndefinedRecursive(parsedJson)).toEqual({ a: {}, b: 1 })
+    expect({}).not.toHaveProperty('polluted')
+  })
+
+  it('should still write keys named constructor and prototype', () => {
+    expect(objForceWrite({}, 'constructor', 'a')).toHaveProperty('constructor', 'a')
+    expect(objForceWrite({}, 'prototype.constructor', 'a')).toHaveProperty('prototype.constructor', 'a')
   })
 })
