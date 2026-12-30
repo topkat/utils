@@ -92,6 +92,7 @@ export function findByAddressAll<ReturnAddresses extends boolean = false>(
 
 /** Enforce writing subItems. Eg: user.name.blah will ensure all are set until the writing of the last item
  * NOTE: doesn't work when parent is array
+ * NOTE: nothing is written beyond a `__proto__` in the address, it would end up in all objects
  */
 export function objForceWrite<MainObj extends Record<string, any>>(obj: MainObj, addr: string, item: any, options: { doNotWriteFinalValue?: boolean } = {}): MainObj {
     const { doNotWriteFinalValue = false } = options
@@ -99,8 +100,9 @@ export function objForceWrite<MainObj extends Record<string, any>>(obj: MainObj,
 
     const chunks = addr.replace(/\.?\[(\d+)\]/g, '.[$1').split('.')
     let lastItem: any = obj
-    chunks.forEach((chunkRaw, i) => {
+    for (const [i, chunkRaw] of chunks.entries()) {
         const chunk = chunkRaw.replace(/^\[/, '')
+        if (chunk === '__proto__') return obj
         if (i === chunks.length - 1) {
             if (writeFinalValue) lastItem[chunk] = item
         } else if (!isset(lastItem[chunk])) {
@@ -111,7 +113,7 @@ export function objForceWrite<MainObj extends Record<string, any>>(obj: MainObj,
             throw new DescriptiveError(`itemNotTypeObjectOrArrayInAddrChainForObjForceWrite`, { code: 500, origin: 'Validator', chunks: chunks.map(c => c.replace(/\[(\d+)/, '[$1]')), actualValueOfItem: lastItem[chunk], actualChunk: chunk, chunkIndex: i })
         }
         lastItem = lastItem[chunk]
-    })
+    }
     return obj
 }
 
@@ -204,7 +206,13 @@ export function deleteByAddress(obj: object, addr: string | string[]) {
     for (let i = 0; i < addrArr.length; i++) {
         const currentAddr = addrArr[i].replace(/(\[|\])/g, '')
         if (i === addrArr.length - 1) delete current[currentAddr]
-        else current = current[currentAddr]
+        else {
+            const next = current[currentAddr]
+            // inherited `__proto__` and functions like `constructor` lead to objects shared by the whole program
+            const isInherited = !Object.prototype.hasOwnProperty.call(current, currentAddr)
+            if (isInherited && (currentAddr === '__proto__' || typeof next === 'function')) return
+            current = next
+        }
     }
 }
 
