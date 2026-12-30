@@ -1,6 +1,6 @@
 import {
-  forcePathInObject, objFilterUndefinedRecursive, objForceWrite,
-  objForceWriteIfNotSet, revertObjectKeysAndValues, unflattenObject
+  deleteByAddress, filterKeys, forcePathInObject, objFilterUndefinedRecursive,
+  objForceWrite, objForceWriteIfNotSet, revertObjectKeysAndValues, unflattenObject
 } from './object-utils'
 
 describe('revertObjectKeysAndValues', () => {
@@ -102,5 +102,37 @@ describe('objForceWrite', () => {
   it('should still write keys named constructor and prototype', () => {
     expect(objForceWrite({}, 'constructor', 'a')).toHaveProperty('constructor', 'a')
     expect(objForceWrite({}, 'prototype.constructor', 'a')).toHaveProperty('prototype.constructor', 'a')
+  })
+})
+
+describe('deleteByAddress', () => {
+  const proto = Object.prototype as any
+
+  beforeEach(() => { proto.shared = true })
+  afterEach(() => { delete proto.shared })
+
+  it.each([
+    '__proto__.shared',
+    '[__proto__].shared',
+    'a.__proto__.shared',
+    'constructor.prototype.shared',
+  ])('should not delete from a prototype with address %s', addr => {
+    deleteByAddress({ a: {} }, addr)
+    expect(proto.shared).toBe(true)
+  })
+
+  it('should not delete from a prototype when called by filterKeys', () => {
+    const parsedJson = JSON.parse('{ "a": 1, "__proto__": { "shared": 1 } }')
+    expect(filterKeys(parsedJson, (key: string) => key === 'a')).toEqual({ a: 1 })
+    expect(proto.shared).toBe(true)
+  })
+
+  it('should still delete own keys with these names', () => {
+    const parsedJson = JSON.parse('{ "constructor": { "a": 1, "b": 2 }, "__proto__": { "a": 1, "b": 2 } }')
+    deleteByAddress(parsedJson, 'constructor.a')
+    deleteByAddress(parsedJson, '__proto__.a')
+    expect(JSON.stringify(parsedJson)).toBe('{"constructor":{"b":2},"__proto__":{"b":2}}')
+    deleteByAddress(parsedJson, '__proto__')
+    expect(JSON.stringify(parsedJson)).toBe('{"constructor":{"b":2}}')
   })
 })

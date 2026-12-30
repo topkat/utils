@@ -206,7 +206,13 @@ export function deleteByAddress(obj: object, addr: string | string[]) {
     for (let i = 0; i < addrArr.length; i++) {
         const currentAddr = addrArr[i].replace(/(\[|\])/g, '')
         if (i === addrArr.length - 1) delete current[currentAddr]
-        else current = current[currentAddr]
+        else {
+            const next = current[currentAddr]
+            // inherited `__proto__` and functions like `constructor` lead to objects shared by the whole program
+            const isInherited = !Object.prototype.hasOwnProperty.call(current, currentAddr)
+            if (isInherited && (currentAddr === '__proto__' || typeof next === 'function')) return
+            current = next
+        }
     }
 }
 
