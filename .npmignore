@@ -38,3 +38,9 @@ Thumbs.db
 .DS_Store
 Thumbs.db
 *.pem
+
+# secrets and local logs
+.env
+.env.*
+!.env.example
+yarn-error.log
